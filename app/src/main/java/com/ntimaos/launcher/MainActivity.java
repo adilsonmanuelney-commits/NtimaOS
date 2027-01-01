@@ -3,299 +3,171 @@ package com.ntimaos.launcher;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.ResolveInfo;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.RadialGradient;
-import android.graphics.Shader;
-import android.graphics.drawable.Drawable;
+import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
-import android.widget.FrameLayout;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
-import android.widget.Toast;
+import android.view.ViewGroup;
+import android.widget.*;
 import java.text.SimpleDateFormat;
-import java.util.ArrayList;
-import java.util.Date;
-import java.util.List;
-import java.util.Locale;
+import java.util.*;
 
 public class MainActivity extends Activity {
-    private final int ink = Color.rgb(42, 48, 91);
-    private final int muted = Color.rgb(111, 119, 158);
-    private final List<ResolveInfo> apps = new ArrayList<>();
-    private LinearLayout page;
-    private OrbitView orbit;
+    private final int NAVY=Color.rgb(13,27,76), BLUE=Color.rgb(0,112,255), PURPLE=Color.rgb(133,65,255);
+    private final int MUTED=Color.rgb(92,105,151), WHITE=Color.rgb(247,249,255);
+    private final ArrayList<ResolveInfo> apps=new ArrayList<>();
+    private FrameLayout root;
+    private LinearLayout content;
+    private int currentPage=0;
+    private HandlerClock clock;
+    private final String[] pageNames={"Início","Aplicações","Widgets","Painel rápido","Notificações","Definições"};
 
-    @Override public void onCreate(Bundle state) {
-        super.onCreate(state);
-        getWindow().setStatusBarColor(Color.rgb(239, 240, 255));
-        getWindow().setNavigationBarColor(Color.rgb(239, 240, 255));
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        Intent query = new Intent(Intent.ACTION_MAIN, null);
-        query.addCategory(Intent.CATEGORY_LAUNCHER);
-        List<ResolveInfo> result = getPackageManager().queryIntentActivities(query, 0);
-        if (result != null) apps.addAll(result);
-        showHome();
+    @Override public void onCreate(Bundle b){
+        super.onCreate(b);
+        getWindow().setStatusBarColor(Color.rgb(225,233,255));
+        getWindow().setNavigationBarColor(Color.rgb(225,233,255));
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        Intent q=new Intent(Intent.ACTION_MAIN,null); q.addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> found=getPackageManager().queryIntentActivities(q,0);
+        if(found!=null) for(ResolveInfo r:found) if(!r.activityInfo.packageName.equals(getPackageName())) apps.add(r);
+        Collections.sort(apps,(a,b1)->a.loadLabel(getPackageManager()).toString().compareToIgnoreCase(b1.loadLabel(getPackageManager()).toString()));
+        showPage(0);
     }
 
-    private void showHome() {
-        FrameLayout frame = new FrameLayout(this);
-        frame.addView(new WallpaperView());
-        LinearLayout shell = new LinearLayout(this);
-        shell.setOrientation(LinearLayout.HORIZONTAL);
-        frame.addView(shell);
-        setContentView(frame);
+    private int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
+    private GradientDrawable shape(int color,int radius,int stroke){
+        GradientDrawable d=new GradientDrawable(); d.setColor(color); d.setCornerRadius(dp(radius));
+        if(stroke!=0)d.setStroke(dp(1),stroke); return d;
+    }
+    private TextView text(String s,int size,int color,boolean bold){
+        TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);
+        if(bold)t.setTypeface(android.graphics.Typeface.DEFAULT,android.graphics.Typeface.BOLD);
+        t.setGravity(Gravity.CENTER_VERTICAL);return t;
+    }
+    private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
+    private LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.HORIZONTAL);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
+    private void showPage(int page){
+        currentPage=page;
+        root=new FrameLayout(this);root.addView(new AuroraWallpaper());
+        LinearLayout shell=row();root.addView(shell,new FrameLayout.LayoutParams(-1,-1));
+        shell.addView(sidebar(),new LinearLayout.LayoutParams(dp(55),-1));
+        ScrollView sc=new ScrollView(this);sc.setFillViewport(true);sc.setClipToPadding(false);
+        content=column();content.setPadding(dp(13),dp(17),dp(15),dp(22));sc.addView(content);
+        shell.addView(sc,new LinearLayout.LayoutParams(0,-1,1));
+        setContentView(root);
+        if(page==0)home(); else if(page==1)applications(); else if(page==2)widgets(); else if(page==3)quickPanel(); else if(page==4)notifications(); else settingsPage();
+    }
 
-        shell.addView(makeRail(), new LinearLayout.LayoutParams(dp(54), -1));
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setClipToPadding(false);
-        page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(13), dp(18), dp(15), dp(22));
-        scroll.addView(page);
-        shell.addView(scroll, new LinearLayout.LayoutParams(0, -1, 1));
-
-        LinearLayout top = new LinearLayout(this);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView logo = label("ntimaOS", 20, ink, true);
-        top.addView(logo, new LinearLayout.LayoutParams(0, dp(38), 1));
-        top.addView(label(new SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(new Date()), 11, muted, false));
-        page.addView(top);
-
-        TextView time = label(new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date()), 48, ink, true);
-        time.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, dp(82));
-        tp.topMargin = dp(10);
-        page.addView(time, tp);
-        TextView motto = label("Inspira. Organiza. Conecta.", 12, muted, false);
-        motto.setGravity(Gravity.CENTER);
-        page.addView(motto);
-
-        TextView search = label("⌕   Pesquisar aplicações", 13, muted, false);
-        search.setGravity(Gravity.CENTER_VERTICAL);
-        search.setPadding(dp(16), 0, dp(12), 0);
-        search.setBackground(neumorph(Color.rgb(248,249,255), dp(22), false));
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, dp(46));
-        sp.topMargin = dp(17);
-        page.addView(search, sp);
-        search.setOnClickListener(v -> showApps());
-
-        LinearLayout project = new LinearLayout(this);
-        project.setOrientation(LinearLayout.VERTICAL);
-        project.setPadding(dp(15), dp(11), dp(12), dp(11));
-        project.setBackground(neumorph(Color.argb(210, 248,249,255), dp(17), true));
-        TextView tag = label("PROJECTO EM DESTAQUE", 9, muted, true);
-        project.addView(tag);
-        TextView projectName = label("TUNGAMOYO", 16, ink, true);
-        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-1, dp(25));
-        np.topMargin = dp(3);
-        project.addView(projectName, np);
-        project.addView(label("Reconstruindo a alma da história", 10, muted, false));
-        LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-1, dp(83));
-        pp.topMargin = dp(14);
-        page.addView(project, pp);
-
-        TextView section = label("Acesso rápido", 15, ink, true);
-        LinearLayout.LayoutParams secp = new LinearLayout.LayoutParams(-1, dp(27));
-        secp.topMargin = dp(15);
-        page.addView(section, secp);
-
-        orbit = new OrbitView();
-        page.addView(orbit, new LinearLayout.LayoutParams(-1, dp(226)));
-        TextView hint = label("Desliza ou toca para explorar", 10, muted, false);
-        hint.setGravity(Gravity.CENTER);
-        page.addView(hint);
-
-        LinearLayout dock = new LinearLayout(this);
-        dock.setGravity(Gravity.CENTER);
-        dock.setPadding(dp(5), dp(5), dp(5), dp(5));
-        dock.setBackground(neumorph(Color.argb(220,248,249,255), dp(19), true));
-        String[] names = {"Telefone", "Mensagens", "Câmara", "Apps"};
-        String[] symbols = {"☎", "✉", "◎", "◉"};
-        for (int i=0; i<names.length; i++) {
-            final int index = i;
-            LinearLayout cell = new LinearLayout(this);
-            cell.setGravity(Gravity.CENTER);
-            cell.setOrientation(LinearLayout.VERTICAL);
-            TextView glyph = label(symbols[i], 17, ink, true);
-            glyph.setGravity(Gravity.CENTER);
-            cell.addView(glyph);
-            TextView caption = label(names[i], 9, muted, true);
-            caption.setGravity(Gravity.CENTER);
-            cell.addView(caption);
-            dock.addView(cell, new LinearLayout.LayoutParams(0, dp(48), 1));
-            cell.setOnClickListener(v -> { if (index == 3) showApps(); else launchByName(names[index]); });
+    private View sidebar(){
+        LinearLayout rail=column();rail.setGravity(Gravity.CENTER_HORIZONTAL);rail.setPadding(0,dp(12),0,dp(10));
+        GradientDrawable bg=shape(Color.argb(150,246,249,255),27,Color.argb(190,255,255,255));rail.setBackground(bg);rail.setElevation(dp(8));
+        String[] glyph={"▥","⌁","ᛒ","♧","♙","▣"};
+        String[] names={"Rede","Wi-Fi","Bluetooth","Silêncio","Segurança","Bateria"};
+        for(int i=0;i<glyph.length;i++){final int ix=i;TextView v=text(glyph[i],21,NAVY,true);v.setGravity(Gravity.CENTER);
+            rail.addView(v,new LinearLayout.LayoutParams(dp(48),dp(48)));
+            v.setOnClickListener(w->{if(ix==1)openSettings(Settings.ACTION_WIFI_SETTINGS);else if(ix==2)openSettings(Settings.ACTION_BLUETOOTH_SETTINGS);else if(ix==4)openSettings(Settings.ACTION_SECURITY_SETTINGS);else if(ix==0)openSettings(Settings.ACTION_DATA_ROAMING_SETTINGS);else showPage(3);});
         }
-        LinearLayout.LayoutParams dpDock = new LinearLayout.LayoutParams(-1, dp(58));
-        dpDock.topMargin = dp(13);
-        page.addView(dock, dpDock);
+        View gap=new View(this);rail.addView(gap,new LinearLayout.LayoutParams(1,0,1));
+        TextView bolt=text("ϟ",22,BLUE,true);bolt.setGravity(Gravity.CENTER);rail.addView(bolt,new LinearLayout.LayoutParams(dp(48),dp(35)));
+        TextView battery=text("•••",9,MUTED,true);battery.setGravity(Gravity.CENTER);rail.addView(battery);
+        TextView arrow=text("›",27,BLUE,true);arrow.setGravity(Gravity.CENTER);rail.addView(arrow,new LinearLayout.LayoutParams(dp(48),dp(50)));
+        arrow.setOnClickListener(v->showPage(3));return rail;
     }
 
-    private View makeRail() {
-        LinearLayout rail = new LinearLayout(this);
-        rail.setOrientation(LinearLayout.VERTICAL);
-        rail.setGravity(Gravity.CENTER_HORIZONTAL);
-        rail.setPadding(0, dp(15), 0, dp(12));
-        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-        bg.setColor(Color.argb(105,255,255,255));
-        bg.setCornerRadius(dp(25));
-        bg.setStroke(dp(1), Color.argb(95,255,255,255));
-        rail.setBackground(bg);
-        String[] glyphs = {"◉", "⌁", "ᛒ", "◌", "♢"};
-        String[] names = {"Rede móvel", "Wi-Fi", "Bluetooth", "Notificações", "Segurança"};
-        for (int i=0; i<glyphs.length; i++) {
-            final int index = i;
-            TextView item = label(glyphs[i], 19, ink, true);
-            item.setGravity(Gravity.CENTER);
-            rail.addView(item, new LinearLayout.LayoutParams(dp(44), dp(46)));
-            item.setOnClickListener(v -> {
-                if (index == 0) startActivity(new Intent(Settings.ACTION_DATA_ROAMING_SETTINGS));
-                else if (index == 1) startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS));
-                else if (index == 2) startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));
-                else if (index == 3) startActivity(new Intent("android.settings.NOTIFICATION_SETTINGS"));
-                else startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS));
-            });
+    private void home(){
+        LinearLayout head=row();TextView logo=text("Ntima OS",22,NAVY,true);head.addView(logo,new LinearLayout.LayoutParams(0,dp(42),1));
+        head.addView(text(new SimpleDateFormat("EEE, d MMM",Locale.getDefault()).format(new Date()),12,MUTED,false));content.addView(head);
+        LinearLayout welcome=row();welcome.setPadding(0,dp(5),0,0);
+        TextView avatar=text("N",17,Color.WHITE,true);avatar.setGravity(Gravity.CENTER);avatar.setBackground(shape(BLUE,30,Color.WHITE));
+        welcome.addView(avatar,new LinearLayout.LayoutParams(dp(42),dp(42)));
+        LinearLayout greet=column();greet.setPadding(dp(10),0,0,0);greet.addView(text("Olá! Bem-vindo ao NtimaOS",13,NAVY,true));greet.addView(text("O teu espaço, ao teu ritmo.",10,MUTED,false));
+        welcome.addView(greet,new LinearLayout.LayoutParams(0,dp(48),1));
+        TextView bell=text("♧",20,NAVY,true);bell.setGravity(Gravity.CENTER);bell.setBackground(shape(WHITE,30,Color.WHITE));welcome.addView(bell,new LinearLayout.LayoutParams(dp(42),dp(42)));bell.setOnClickListener(v->showPage(4));
+        LinearLayout.LayoutParams wp=new LinearLayout.LayoutParams(-1,dp(55));wp.topMargin=dp(12);content.addView(welcome,wp);
+
+        TextView clock=text(new SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date()),48,NAVY,true);clock.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,dp(76));cp.topMargin=dp(4);content.addView(clock,cp);
+        TextView date=text(new SimpleDateFormat("EEEE, d 'de' MMMM",new Locale("pt","PT")).format(new Date()),12,MUTED,false);date.setGravity(Gravity.CENTER);content.addView(date);
+        TextView search=text("⌕    Pesquisar aplicações",14,MUTED,false);search.setPadding(dp(17),0,dp(12),0);search.setBackground(shape(Color.rgb(248,250,255),28,Color.WHITE));
+        LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,dp(49));sp.topMargin=dp(17);content.addView(search,sp);search.setOnClickListener(v->showPage(1));
+
+        LinearLayout project=column();project.setPadding(dp(15),dp(12),dp(12),dp(12));project.setBackground(shape(Color.argb(225,246,249,255),20,Color.WHITE));project.setElevation(dp(9));
+        project.addView(text("PROJECTO EM DESTAQUE",9,MUTED,true));project.addView(text("TUNGAMOYO",18,NAVY,true));
+        project.addView(text("Reconstruindo a alma da história",11,MUTED,false));
+        LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,dp(92));pp.topMargin=dp(14);content.addView(project,pp);
+
+        LinearLayout section=row();TextView quick=text("Acesso rápido",16,NAVY,true);section.addView(quick,new LinearLayout.LayoutParams(0,dp(38),1));
+        TextView all=text("VER TODAS  ›",9,BLUE,true);section.addView(all);all.setOnClickListener(v->showPage(1));
+        LinearLayout.LayoutParams qp=new LinearLayout.LayoutParams(-1,dp(39));qp.topMargin=dp(10);content.addView(section,qp);
+        Orbit orbit=new Orbit();content.addView(orbit,new LinearLayout.LayoutParams(-1,dp(255)));
+        TextView hint=text("Desliza para rodar • toca para abrir",10,MUTED,false);hint.setGravity(Gravity.CENTER);content.addView(hint);
+        LinearLayout dock=row();dock.setGravity(Gravity.CENTER);dock.setPadding(dp(5),dp(7),dp(5),dp(7));dock.setBackground(shape(Color.argb(235,248,250,255),23,Color.WHITE));dock.setElevation(dp(9));
+        String[] labels={"Telefone","Mensagens","Câmara","Apps"};String[] icons={"☎","✉","◎","▦"};
+        for(int i=0;i<4;i++){final int ix=i;LinearLayout cell=column();cell.setGravity(Gravity.CENTER);
+            TextView ic=text(icons[i],21,BLUE,true);ic.setGravity(Gravity.CENTER);cell.addView(ic);
+            TextView tx=text(labels[i],9,NAVY,true);tx.setGravity(Gravity.CENTER);cell.addView(tx);
+            dock.addView(cell,new LinearLayout.LayoutParams(0,dp(53),1));cell.setOnClickListener(v->{if(ix==3)showPage(1);else launchNamed(labels[ix]);});
         }
-        View spacer = new View(this);
-        rail.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1));
-        TextView battery = label("ϟ", 21, ink, true);
-        battery.setGravity(Gravity.CENTER);
-        rail.addView(battery, new LinearLayout.LayoutParams(dp(44), dp(42)));
-        TextView percent = label("49%", 9, muted, true);
-        percent.setGravity(Gravity.CENTER);
-        rail.addView(percent);
-        return rail;
+        LinearLayout.LayoutParams dp1=new LinearLayout.LayoutParams(-1,dp(67));dp1.topMargin=dp(14);content.addView(dock,dp1);
+        addPageDots();
     }
 
-    private void showApps() {
-        FrameLayout frame = new FrameLayout(this);
-        frame.addView(new WallpaperView());
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(dp(22), dp(25), dp(22), dp(25));
-        scroll.addView(list);
-        frame.addView(scroll);
-        TextView title = label("Aplicações", 27, ink, true);
-        list.addView(title);
-        TextView sub = label("Todas as tuas ferramentas num só lugar", 12, muted, false);
-        LinearLayout.LayoutParams subp = new LinearLayout.LayoutParams(-1, dp(35));
-        list.addView(sub, subp);
-        for (ResolveInfo info : apps) {
-            LinearLayout row = new LinearLayout(this);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(12), dp(5), dp(12), dp(5));
-            row.setBackground(neumorph(Color.argb(210,250,250,255), dp(15), true));
-            Drawable icon = info.loadIcon(getPackageManager());
-            TextView name = label(info.loadLabel(getPackageManager()).toString(), 14, ink, false);
-            TextView iconText = label("●", 20, muted, true);
-            row.addView(iconText, new LinearLayout.LayoutParams(dp(38), dp(42)));
-            row.addView(name);
-            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, dp(52));
-            rp.bottomMargin = dp(8);
-            list.addView(row, rp);
-            row.setOnClickListener(v -> openApp(info));
+    private void addPageDots(){LinearLayout dots=row();dots.setGravity(Gravity.CENTER);for(int i=0;i<3;i++){View d=new View(this);d.setBackground(shape(i==0?BLUE:Color.argb(80,75,103,180),8,0));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(dp(i==0?17:6),dp(6));p.setMargins(dp(3),dp(13),dp(3),0);dots.addView(d,p);}content.addView(dots);}
+
+    private void applications(){
+        header("Aplicações","A tua biblioteca de aplicações");
+        EditText search=new EditText(this);search.setSingleLine(true);search.setTextSize(14);search.setHint("Pesquisar aplicações…");search.setPadding(dp(15),0,dp(15),0);search.setBackground(shape(WHITE,22,Color.WHITE));
+        content.addView(search,new LinearLayout.LayoutParams(-1,dp(48)));
+        GridLayout grid=new GridLayout(this);grid.setColumnCount(4);LinearLayout.LayoutParams gp=new LinearLayout.LayoutParams(-1,-2);gp.topMargin=dp(13);content.addView(grid,gp);
+        for(ResolveInfo info:apps){LinearLayout tile=column();tile.setGravity(Gravity.CENTER);tile.setPadding(dp(3),dp(8),dp(3),dp(8));tile.setBackground(shape(Color.argb(185,249,251,255),18,Color.WHITE));
+            ImageView icon=new ImageView(this);icon.setImageDrawable(info.loadIcon(getPackageManager()));tile.addView(icon,new LinearLayout.LayoutParams(dp(39),dp(39)));
+            TextView name=text(info.loadLabel(getPackageManager()).toString(),9,NAVY,false);name.setGravity(Gravity.CENTER);name.setMaxLines(2);tile.addView(name,new LinearLayout.LayoutParams(-1,dp(30)));
+            GridLayout.LayoutParams lp=new GridLayout.LayoutParams();lp.width=0;lp.height=dp(82);lp.columnSpec=GridLayout.spec(GridLayout.UNDEFINED,1f);lp.setMargins(dp(3),dp(3),dp(3),dp(3));grid.addView(tile,lp);tile.setOnClickListener(v->openApp(info));
         }
-        setContentView(frame);
+        search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){for(int i=0;i<grid.getChildCount();i++){View v=grid.getChildAt(i);ResolveInfo info=apps.get(i);v.setVisibility(info.loadLabel(getPackageManager()).toString().toLowerCase().contains(s.toString().toLowerCase())?View.VISIBLE:View.GONE);}}public void afterTextChanged(android.text.Editable e){}});
     }
 
-    private void launchByName(String name) {
-        for (ResolveInfo info : apps) {
-            String label = info.loadLabel(getPackageManager()).toString().toLowerCase(Locale.ROOT);
-            if (label.contains(name.toLowerCase(Locale.ROOT))) { openApp(info); return; }
+    private void widgets(){
+        header("Widgets","Informação útil, num só olhar");
+        LinearLayout r=row();r.addView(widget("09:41","Hora e data","◷"),new LinearLayout.LayoutParams(0,dp(125),1));r.addView(widget("26°","Meteorologia","☀"),new LinearLayout.LayoutParams(0,dp(125),1));content.addView(r);
+        LinearLayout r2=row();r2.addView(widget("Bateria","Estado do dispositivo","ϟ"),new LinearLayout.LayoutParams(0,dp(125),1));r2.addView(widget("Agenda","Próximos compromissos","▦"),new LinearLayout.LayoutParams(0,dp(125),1));content.addView(r2);
+        content.addView(widget("Música","Controlos multimédia","♫"),new LinearLayout.LayoutParams(-1,dp(115)));
+        content.addView(widget("Tungamoyo","Projecto em destaque","✦"),new LinearLayout.LayoutParams(-1,dp(115)));
+        content.addView(text("Os valores demonstrativos serão ligados aos dados reais nas próximas etapas.",10,MUTED,false));
+    }
+    private View widget(String title,String sub,String symbol){LinearLayout c=column();c.setPadding(dp(14),dp(12),dp(12),dp(10));c.setBackground(shape(Color.argb(225,247,249,255),20,Color.WHITE));c.setElevation(dp(7));TextView i=text(symbol,20,BLUE,true);c.addView(i);c.addView(text(title,16,NAVY,true));c.addView(text(sub,10,MUTED,false));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-1);p.setMargins(dp(4),dp(5),dp(4),dp(7));c.setLayoutParams(p);return c;}
+
+    private void quickPanel(){header("Painel rápido","Controlos do dispositivo");String[] names={"Wi-Fi","Bluetooth","Dados móveis","Modo avião","Som","Ecrã","Segurança","Definições"};String[] icons={"⌁","ᛒ","▥","✈","♫","☼","♙","⚙"};for(int i=0;i<names.length;i+=2){LinearLayout r=row();for(int j=i;j<Math.min(i+2,names.length);j++){final int ix=j;LinearLayout card=column();card.setPadding(dp(14),dp(12),dp(10),dp(12));card.setBackground(shape(Color.argb(230,247,250,255),18,Color.WHITE));card.setElevation(dp(6));card.addView(text(icons[j],23,BLUE,true));card.addView(text(names[j],13,NAVY,true));r.addView(card,new LinearLayout.LayoutParams(0,dp(91),1));card.setOnClickListener(v->{if(ix==0)openSettings(Settings.ACTION_WIFI_SETTINGS);else if(ix==1)openSettings(Settings.ACTION_BLUETOOTH_SETTINGS);else if(ix==7)openSettings(Settings.ACTION_SETTINGS);else Toast.makeText(this,"Este controlo depende das permissões do Android.",Toast.LENGTH_SHORT).show();});}LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(98));p.bottomMargin=dp(8);content.addView(r,p);}}
+    private void notifications(){header("Notificações","As tuas novidades");content.addView(widget("Central de notificações","O Android gere as notificações do sistema. Usa o painel do dispositivo para as consultar.","♧"),new LinearLayout.LayoutParams(-1,dp(130)));TextView b=text("Abrir definições de notificações  ›",13,BLUE,true);content.addView(b);b.setOnClickListener(v->openSettings("android.settings.NOTIFICATION_SETTINGS"));}
+    private void settingsPage(){header("Definições","Personaliza a experiência NtimaOS");String[] n={"Definições do Android","Wi-Fi e ligações","Bluetooth","Segurança e privacidade","Escolher ecrã inicial"};String[] a={Settings.ACTION_SETTINGS,Settings.ACTION_WIFI_SETTINGS,Settings.ACTION_BLUETOOTH_SETTINGS,Settings.ACTION_SECURITY_SETTINGS,Settings.ACTION_HOME_SETTINGS};for(int i=0;i<n.length;i++){final String action=a[i];TextView t=text("⚙    "+n[i]+"     ›",14,NAVY,true);t.setPadding(dp(15),0,dp(10),0);t.setBackground(shape(Color.argb(225,248,250,255),17,Color.WHITE));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(55));p.bottomMargin=dp(9);content.addView(t,p);t.setOnClickListener(v->openSettings(action));}}
+    private void header(String title,String subtitle){TextView back=text("‹   "+title,25,NAVY,true);content.addView(back,new LinearLayout.LayoutParams(-1,dp(48)));back.setOnClickListener(v->showPage(0));content.addView(text(subtitle,12,MUTED,false),new LinearLayout.LayoutParams(-1,dp(33)));}
+
+    private void openSettings(String action){try{startActivity(new Intent(action));}catch(Exception e){startActivity(new Intent(Settings.ACTION_SETTINGS));}}
+    private void launchNamed(String name){for(ResolveInfo r:apps)if(r.loadLabel(getPackageManager()).toString().toLowerCase().contains(name.toLowerCase())){openApp(r);return;}showPage(1);}
+    private void openApp(ResolveInfo r){Intent i=getPackageManager().getLaunchIntentForPackage(r.activityInfo.packageName);if(i!=null)startActivity(i);}
+    @Override public void onBackPressed(){if(currentPage!=0)showPage(0);else super.onBackPressed();}
+
+    private class AuroraWallpaper extends View{
+        Paint p=new Paint(3);AuroraWallpaper(){super(MainActivity.this);}
+        protected void onDraw(Canvas c){float w=getWidth(),h=getHeight();p.setShader(new LinearGradient(0,0,w,h,new int[]{0xfff4f7ff,0xffdce7ff,0xffeee5ff,0xfff8f6ff},null,Shader.TileMode.CLAMP));c.drawRect(0,0,w,h,p);p.setShader(null);
+            wave(c,w,h,.19f,.39f,0x553e8cff,0x223d7aff);wave(c,w,h,.55f,.72f,0x443a74ff,0x225b9dff);wave(c,w,h,.83f,1.02f,0x334d8aff,0x224f5fff);
+            p.setShader(new RadialGradient(w*.88f,h*.27f,w*.55f,new int[]{0x445c5cff,0x003b78ff},null,Shader.TileMode.CLAMP));c.drawCircle(w*.88f,h*.27f,w*.55f,p);p.setShader(null);
         }
-        showApps();
+        void wave(Canvas c,float w,float h,float y1,float y2,int col1,int col2){Path path=new Path();path.moveTo(-w*.2f,h*y1);path.cubicTo(w*.25f,h*(y1-.13f),w*.62f,h*(y1+.16f),w*1.2f,h*(y1-.04f));path.lineTo(w*1.2f,h*y2);path.cubicTo(w*.6f,h*(y2+.13f),w*.25f,h*(y2-.14f),-w*.2f,h*y2);path.close();p.setShader(new LinearGradient(0,h*y1,w,h*y2,col1,col2,Shader.TileMode.CLAMP));c.drawPath(path,p);p.setShader(null);}
     }
 
-    private void openApp(ResolveInfo info) {
-        Intent launch = getPackageManager().getLaunchIntentForPackage(info.activityInfo.packageName);
-        if (launch != null) startActivity(launch);
-        else Toast.makeText(this, "Não foi possível abrir esta aplicação.", Toast.LENGTH_SHORT).show();
-    }
-
-    private TextView label(String value, float size, int color, boolean bold) {
-        TextView t = new TextView(this);
-        t.setText(value);
-        t.setTextSize(size);
-        t.setTextColor(color);
-        if (bold) t.setTypeface(null, android.graphics.Typeface.BOLD);
-        return t;
-    }
-
-    private android.graphics.drawable.GradientDrawable neumorph(int color, int radius, boolean raised) {
-        android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
-        d.setColor(color);
-        d.setCornerRadius(radius);
-        d.setStroke(dp(1), Color.argb(115,255,255,255));
-        return d;
-    }
-
-    private int dp(float value) { return (int)(value * getResources().getDisplayMetrics().density + 0.5f); }
-
-    private class WallpaperView extends View {
-        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        WallpaperView() { super(MainActivity.this); }
-        @Override protected void onDraw(Canvas c) {
-            float w=getWidth(), h=getHeight();
-            p.setShader(new android.graphics.LinearGradient(0,0,w,h,
-                new int[]{Color.rgb(247,248,255),Color.rgb(224,226,255),Color.rgb(244,239,255)},
-                null,Shader.TileMode.CLAMP));
-            c.drawRect(0,0,w,h,p); p.setShader(null);
-            Path a=new Path(); a.moveTo(-w*.2f,h*.28f); a.cubicTo(w*.25f,h*.12f,w*.52f,h*.42f,w*1.2f,h*.18f);
-            a.lineTo(w*1.2f,h*.42f); a.cubicTo(w*.55f,h*.64f,w*.25f,h*.34f,-w*.2f,h*.52f); a.close();
-            p.setShader(new android.graphics.LinearGradient(0,h*.15f,w,h*.55f,
-                new int[]{Color.argb(32,135,145,235),Color.argb(85,177,180,250),Color.argb(20,255,255,255)},
-                null,Shader.TileMode.CLAMP));
-            c.drawPath(a,p); p.setShader(null);
-            Path b=new Path(); b.moveTo(-w*.2f,h*.72f); b.cubicTo(w*.28f,h*.55f,w*.62f,h*.88f,w*1.2f,h*.62f);
-            b.lineTo(w*1.2f,h*.9f); b.cubicTo(w*.6f,h*1.08f,w*.25f,h*.75f,-w*.2f,h*.98f); b.close();
-            p.setShader(new android.graphics.LinearGradient(0,h*.62f,w,h*.95f,
-                new int[]{Color.argb(35,166,174,245),Color.argb(65,190,180,250),Color.argb(18,255,255,255)},
-                null,Shader.TileMode.CLAMP));
-            c.drawPath(b,p); p.setShader(null);
+    private class Orbit extends View{
+        Paint p=new Paint(3);float rotation=0,downX,downY;ArrayList<RectF> hit=new ArrayList<>();Orbit(){super(MainActivity.this);setLayerType(View.LAYER_TYPE_SOFTWARE,null);}
+        protected void onDraw(Canvas c){float cx=getWidth()/2f,cy=getHeight()/2f,r=Math.min(getWidth(),getHeight())*.37f;hit.clear();
+            p.setShader(new RadialGradient(cx,cy,r*1.65f,new int[]{0x55ffffff,0x443d7cff,0x003b70ff},null,Shader.TileMode.CLAMP));c.drawCircle(cx,cy,r*1.65f,p);p.setShader(null);
+            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(2));p.setShader(new LinearGradient(cx-r,cy-r,cx+r,cy+r,BLUE,PURPLE,Shader.TileMode.CLAMP));c.drawCircle(cx,cy,r,p);c.drawCircle(cx,cy,r*.73f,p);p.setShader(null);p.setStyle(Paint.Style.FILL);
+            int n=Math.min(10,apps.size());for(int i=0;i<n;i++){double a=-Math.PI/2+Math.PI*2*i/Math.max(1,n)+rotation;float x=cx+(float)Math.cos(a)*r,y=cy+(float)Math.sin(a)*r,sz=dp(25);p.setColor(0xfff8faff);p.setShadowLayer(dp(9),dp(2),dp(5),0x66506bc0);c.drawCircle(x,y,sz,p);p.clearShadowLayer();Drawable d=apps.get(i).loadIcon(getPackageManager());int z=dp(31);d.setBounds((int)x-z/2,(int)y-z/2,(int)x+z/2,(int)y+z/2);d.draw(c);hit.add(new RectF(x-sz,y-sz,x+sz,y+sz));}
+            p.setColor(0xfff9fbff);p.setShadowLayer(dp(12),0,dp(5),0x66536bc0);c.drawCircle(cx,cy,dp(48),p);p.clearShadowLayer();p.setTextAlign(Paint.Align.CENTER);p.setTypeface(Typeface.DEFAULT_BOLD);p.setColor(NAVY);p.setTextSize(dp(14));c.drawText("Ntima",cx,cy+dp(1),p);p.setTextSize(dp(9));p.setColor(MUTED);c.drawText("FAVORITOS",cx,cy+dp(17),p);
         }
+        public boolean onTouchEvent(MotionEvent e){if(e.getAction()==0){downX=e.getX();downY=e.getY();return true;}if(e.getAction()==1){float dx=e.getX()-downX,dy=e.getY()-downY;if(Math.abs(dx)+Math.abs(dy)>dp(15)){rotation+=dx>0?-.5f:.5f;invalidate();return true;}for(int i=0;i<hit.size();i++)if(hit.get(i).contains(e.getX(),e.getY())){openApp(apps.get(i));return true;}showPage(1);return true;}return true;}
     }
-
-    private class OrbitView extends View {
-        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final List<float[]> points = new ArrayList<>();
-        private float cx,cy,radius,rotation;
-        private float downX,downY;
-        OrbitView() { super(MainActivity.this); setLayerType(View.LAYER_TYPE_SOFTWARE,null); }
-        @Override protected void onDraw(Canvas c) {
-            super.onDraw(c); cx=getWidth()/2f; cy=getHeight()/2f; radius=Math.min(getWidth(),getHeight())*.37f;
-            points.clear();
-            p.setShader(new RadialGradient(cx,cy,radius*1.55f,new int[]{Color.argb(170,255,255,255),Color.argb(70,186,190,250),Color.argb(8,255,255,255)},null,Shader.TileMode.CLAMP));
-            c.drawCircle(cx,cy,radius*1.5f,p); p.setShader(null);
-            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(1)); p.setColor(Color.argb(105,255,255,255)); c.drawCircle(cx,cy,radius,p); p.setStyle(Paint.Style.FILL);
-            int count=Math.min(apps.size(),10);
-            for(int i=0;i<count;i++){
-                double a=-Math.PI/2+2*Math.PI*i/Math.max(1,count)+rotation;
-                float x=cx+(float)Math.cos(a)*radius, y=cy+(float)Math.sin(a)*radius; points.add(new float[]{x,y});
-                p.setShadowLayer(dp(5),dp(2),dp(3),Color.argb(35,65,68,130)); p.setColor(Color.argb(235,250,251,255)); c.drawCircle(x,y,dp(21),p); p.clearShadowLayer();
-                Drawable d=apps.get(i).loadIcon(getPackageManager()); int s=dp(25); d.setBounds((int)x-s/2,(int)y-s/2,(int)x+s/2,(int)y+s/2); d.draw(c);
-            }
-            p.setColor(Color.argb(240,250,251,255)); c.drawCircle(cx,cy,dp(43),p);
-            p.setTextAlign(Paint.Align.CENTER); p.setTypeface(android.graphics.Typeface.DEFAULT_BOLD); p.setTextSize(dp(13)); p.setColor(ink); c.drawText("Ntima",cx,cy+dp(4),p);
-            p.setTextSize(dp(8)); p.setColor(muted); c.drawText("FAVORITOS",cx,cy+dp(17),p);
-        }
-        @Override public boolean onTouchEvent(MotionEvent e) {
-            if(e.getAction()==MotionEvent.ACTION_DOWN){downX=e.getX();downY=e.getY();return true;}
-            if(e.getAction()==MotionEvent.ACTION_UP){
-                float dx=e.getX()-downX,dy=e.getY()-downY;
-                if(Math.abs(dx)+Math.abs(dy)>dp(18)){rotation+=(dx>0?-.55f:.55f);invalidate();return true;}
-                for(int i=0;i<points.size();i++){float x=e.getX()-points.get(i)[0],y=e.getY()-points.get(i)[1];if(x*x+y*y<dp(29)*dp(29)){openApp(apps.get(i));return true;}}
-                showApps();return true;
-            } return true;
-        }
-    }
+    private class HandlerClock{}
 }
