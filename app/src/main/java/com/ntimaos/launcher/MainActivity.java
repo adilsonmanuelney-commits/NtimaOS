@@ -25,6 +25,7 @@ public class MainActivity extends Activity {
     private static final int INK=0xff17244d, BLUE=0xff4778ed, VIOLET=0xff9278e8;
     private static final int MUTED=0xff7783a5, PAPER=0xfff7f8ff, LINE=0xffdce3f7;
     private final ArrayList<ResolveInfo> apps=new ArrayList<>();
+    private final HashSet<String> favorites=new HashSet<>();
     private FrameLayout root;
     private LinearLayout content;
     private int currentPage=0;
@@ -41,6 +42,7 @@ public class MainActivity extends Activity {
         getWindow().setStatusBarColor(0xffedf1ff);
         getWindow().setNavigationBarColor(0xffedf1ff);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        favorites.addAll(getSharedPreferences("ntimaos",MODE_PRIVATE).getStringSet("favorites",new HashSet<String>()));
         loadApps(); showPage(0);
     }
     @Override protected void onResume(){super.onResume();loadApps();handler.removeCallbacks(clockTick);handler.post(clockTick);}
@@ -52,9 +54,21 @@ public class MainActivity extends Activity {
         if(found!=null) for(ResolveInfo r:found){
             if(!r.activityInfo.packageName.equals(getPackageName())) apps.add(r);
         }
-        Collections.sort(apps,(a,b)->label(a).compareToIgnoreCase(label(b)));
+        Collections.sort(apps,(a,b)->{
+            boolean af=favorites.contains(a.activityInfo.packageName),bf=favorites.contains(b.activityInfo.packageName);
+            if(af!=bf)return af?-1:1;
+            return label(a).compareToIgnoreCase(label(b));
+        });
     }
     private String label(ResolveInfo r){return r.loadLabel(getPackageManager()).toString();}
+    private void toggleFavorite(ResolveInfo r){
+        String pkg=r.activityInfo.packageName;
+        if(!favorites.add(pkg))favorites.remove(pkg);
+        getSharedPreferences("ntimaos",MODE_PRIVATE).edit().putStringSet("favorites",new HashSet<>(favorites)).apply();
+        loadApps();
+        Toast.makeText(this,favorites.contains(pkg)?"Adicionada aos favoritos":"Removida dos favoritos",Toast.LENGTH_SHORT).show();
+        showPage(currentPage);
+    }
     private int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
     private GradientDrawable shape(int color,int radius,int stroke){
         GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));
@@ -136,7 +150,7 @@ public class MainActivity extends Activity {
         TextView all=txt("VER TODAS  ›",9,BLUE,true);section.addView(all);all.setOnClickListener(v->showPage(1));
         LinearLayout.LayoutParams sec=new LinearLayout.LayoutParams(-1,dp(40));sec.topMargin=dp(8);content.addView(section,sec);
         Orbit orbit=new Orbit();content.addView(orbit,new LinearLayout.LayoutParams(-1,dp(245)));
-        TextView hint=txt("Desliza em qualquer direcção para rodar",10,MUTED,false);hint.setGravity(Gravity.CENTER);content.addView(hint);
+        TextView hint=txt("Mantém uma aplicação pressionada para gerir favoritos",10,MUTED,false);hint.setGravity(Gravity.CENTER);content.addView(hint);
         LinearLayout dock=row();dock.setGravity(Gravity.CENTER);dock.setPadding(dp(5),dp(7),dp(5),dp(7));
         dock.setBackground(shape(0xf7ffffff,22,0xffffffff));dock.setElevation(dp(8));
         String[] names={"Telefone","Mensagens","Câmara","Aplicações"};String[] glyph={"☎","✉","◎","▦"};
@@ -174,8 +188,7 @@ public class MainActivity extends Activity {
                 GridLayout.LayoutParams lp=new GridLayout.LayoutParams();lp.width=0;lp.height=dp(83);
                 lp.columnSpec=GridLayout.spec(GridLayout.UNDEFINED,1f);lp.setMargins(dp(3),dp(3),dp(3),dp(3));
                 grid.addView(tile,lp);tile.setOnClickListener(v->openApp(info));
-                tile.setOnLongClickListener(v->{Intent i=new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-                    i.setData(android.net.Uri.parse("package:"+info.activityInfo.packageName));startActivity(i);return true;});
+                tile.setOnLongClickListener(v->{toggleFavorite(info);return true;});
             }
             if(grid.getChildCount()==0){TextView empty=txt("Nenhuma aplicação encontrada.",12,MUTED,false);grid.addView(empty);}
         };
