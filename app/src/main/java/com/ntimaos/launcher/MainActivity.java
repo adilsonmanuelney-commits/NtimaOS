@@ -161,14 +161,70 @@ public class MainActivity extends Activity {
     }
 
     private class Orbit extends View{
-        Paint p=new Paint(3);float rotation=0,downX,downY;ArrayList<RectF> hit=new ArrayList<>();Orbit(){super(MainActivity.this);setLayerType(View.LAYER_TYPE_SOFTWARE,null);}
-        protected void onDraw(Canvas c){float cx=getWidth()/2f,cy=getHeight()/2f,r=Math.min(getWidth(),getHeight())*.37f;hit.clear();
-            p.setShader(new RadialGradient(cx,cy,r*1.65f,new int[]{0x55ffffff,0x443d7cff,0x003b70ff},null,Shader.TileMode.CLAMP));c.drawCircle(cx,cy,r*1.65f,p);p.setShader(null);
-            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(2));p.setShader(new LinearGradient(cx-r,cy-r,cx+r,cy+r,BLUE,PURPLE,Shader.TileMode.CLAMP));c.drawCircle(cx,cy,r,p);c.drawCircle(cx,cy,r*.73f,p);p.setShader(null);p.setStyle(Paint.Style.FILL);
-            int n=Math.min(10,apps.size());for(int i=0;i<n;i++){double a=-Math.PI/2+Math.PI*2*i/Math.max(1,n)+rotation;float x=cx+(float)Math.cos(a)*r,y=cy+(float)Math.sin(a)*r,sz=dp(25);p.setColor(0xfff8faff);p.setShadowLayer(dp(9),dp(2),dp(5),0x66506bc0);c.drawCircle(x,y,sz,p);p.clearShadowLayer();Drawable d=apps.get(i).loadIcon(getPackageManager());int z=dp(31);d.setBounds((int)x-z/2,(int)y-z/2,(int)x+z/2,(int)y+z/2);d.draw(c);hit.add(new RectF(x-sz,y-sz,x+sz,y+sz));}
-            p.setColor(0xfff9fbff);p.setShadowLayer(dp(12),0,dp(5),0x66536bc0);c.drawCircle(cx,cy,dp(48),p);p.clearShadowLayer();p.setTextAlign(Paint.Align.CENTER);p.setTypeface(Typeface.DEFAULT_BOLD);p.setColor(NAVY);p.setTextSize(dp(14));c.drawText("Ntima",cx,cy+dp(1),p);p.setTextSize(dp(9));p.setColor(MUTED);c.drawText("FAVORITOS",cx,cy+dp(17),p);
+        Paint p=new Paint(3);
+        float rotation=0,downX,downY,lastX;
+        boolean dragging=false,moved=false;
+        ArrayList<RectF> hit=new ArrayList<>();
+        Orbit(){super(MainActivity.this);setLayerType(View.LAYER_TYPE_SOFTWARE,null);}
+        protected void onDraw(Canvas c){
+            float cx=getWidth()/2f,cy=getHeight()/2f,r=Math.min(getWidth(),getHeight())*.37f;
+            hit.clear();
+            p.setShader(new RadialGradient(cx,cy,r*1.65f,new int[]{0x66ffffff,0x443d7cff,0x003b70ff},null,Shader.TileMode.CLAMP));
+            c.drawCircle(cx,cy,r*1.65f,p);p.setShader(null);
+            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(2));
+            p.setShader(new LinearGradient(cx-r,cy-r,cx+r,cy+r,BLUE,PURPLE,Shader.TileMode.CLAMP));
+            c.drawCircle(cx,cy,r,p);p.setStrokeWidth(dp(1));c.drawCircle(cx,cy,r*.73f,p);
+            p.setShader(null);p.setStyle(Paint.Style.FILL);
+            int n=Math.min(12,apps.size());
+            for(int i=0;i<n;i++){
+                double a=-Math.PI/2+Math.PI*2*i/Math.max(1,n)+rotation;
+                float x=cx+(float)Math.cos(a)*r,y=cy+(float)Math.sin(a)*r,sz=dp(26);
+                p.setColor(0xfff8faff);p.setShadowLayer(dp(10),dp(1),dp(5),0x88506bc0);
+                c.drawCircle(x,y,sz,p);p.clearShadowLayer();
+                Drawable d=apps.get(i).loadIcon(getPackageManager());int z=dp(32);
+                d.setBounds((int)x-z/2,(int)y-z/2,(int)x+z/2,(int)y+z/2);d.draw(c);
+                hit.add(new RectF(x-sz,y-sz,x+sz,y+sz));
+            }
+            p.setColor(0xfff9fbff);p.setShadowLayer(dp(14),0,dp(5),0x77536bc0);
+            c.drawCircle(cx,cy,dp(48),p);p.clearShadowLayer();
+            p.setTextAlign(Paint.Align.CENTER);p.setTypeface(Typeface.DEFAULT_BOLD);
+            p.setColor(NAVY);p.setTextSize(dp(14));c.drawText("Ntima",cx,cy+dp(1),p);
+            p.setTextSize(dp(9));p.setColor(MUTED);c.drawText("FAVORITOS",cx,cy+dp(17),p);
         }
-        public boolean onTouchEvent(MotionEvent e){if(e.getAction()==0){downX=e.getX();downY=e.getY();return true;}if(e.getAction()==1){float dx=e.getX()-downX,dy=e.getY()-downY;if(Math.abs(dx)+Math.abs(dy)>dp(15)){rotation+=dx>0?-.5f:.5f;invalidate();return true;}for(int i=0;i<hit.size();i++)if(hit.get(i).contains(e.getX(),e.getY())){openApp(apps.get(i));return true;}showPage(1);return true;}return true;}
+        @Override public boolean onTouchEvent(MotionEvent e){
+            switch(e.getAction()){
+                case MotionEvent.ACTION_DOWN:
+                    downX=lastX=e.getX();downY=e.getY();dragging=false;moved=false;
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    float dx=e.getX()-downX,dy=e.getY()-downY;
+                    if(!dragging && Math.abs(dx)>dp(8) && Math.abs(dx)>Math.abs(dy)){
+                        dragging=true;moved=true;
+                        if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(true);
+                    }
+                    if(dragging){
+                        float step=e.getX()-lastX;
+                        rotation+=step/(Math.max(dp(75),Math.min(getWidth(),getHeight())*.37f));
+                        lastX=e.getX();invalidate();
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(false);
+                    if(dragging || Math.abs(e.getX()-downX)>dp(12)){
+                        float total=e.getX()-downX;
+                        rotation+=total/(Math.max(dp(75),Math.min(getWidth(),getHeight())*.37f))*.22f;
+                        invalidate();return true;
+                    }
+                    for(int i=0;i<hit.size();i++){
+                        if(hit.get(i).contains(e.getX(),e.getY())){openApp(apps.get(i));return true;}
+                    }
+                    showPage(1);return true;
+                case MotionEvent.ACTION_CANCEL:
+                    if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(false);
+                    dragging=false;return true;
+            }
+            return true;
+        }
     }
     private class HandlerClock{}
 }
