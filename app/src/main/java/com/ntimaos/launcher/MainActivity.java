@@ -25,6 +25,8 @@ public class MainActivity extends Activity {
     private static final int INK=0xff17244d, BLUE=0xff4778ed, VIOLET=0xff9278e8;
     private static final int MUTED=0xff7783a5, PAPER=0xfff7f8ff, LINE=0xffdce3f7;
     private final ArrayList<ResolveInfo> apps=new ArrayList<>();
+    private final HashSet<String> favorites=new HashSet<>();
+    private final HashMap<String,Drawable> iconCache=new HashMap<>();
     private FrameLayout root;
     private LinearLayout content;
     private int currentPage=0;
@@ -33,6 +35,7 @@ public class MainActivity extends Activity {
     private final Runnable clockTick=new Runnable(){@Override public void run(){
         if(clockView!=null) clockView.setText(new SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date()));
         if(dateView!=null) dateView.setText(new SimpleDateFormat("EEEE, d 'de' MMMM",new Locale("pt","PT")).format(new Date()));
+        if(batteryView!=null) batteryView.setText(batteryPercent());
         handler.postDelayed(this,30000);
     }};
 
@@ -41,12 +44,37 @@ public class MainActivity extends Activity {
         getWindow().setStatusBarColor(0xffedf1ff);
         getWindow().setNavigationBarColor(0xffedf1ff);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        loadApps(); showPage(0);
+        loadFavorites(); loadApps(); showPage(0);
     }
     @Override protected void onResume(){super.onResume();loadApps();handler.removeCallbacks(clockTick);handler.post(clockTick);}
     @Override protected void onPause(){handler.removeCallbacks(clockTick);super.onPause();}
+    private void loadFavorites(){
+        favorites.clear();
+        favorites.addAll(getSharedPreferences("ntimaos_preferences",MODE_PRIVATE).getStringSet("favorite_apps",new HashSet<String>()));
+    }
+    private void toggleFavorite(ResolveInfo info){
+        String pkg=info.activityInfo.packageName;
+        if(favorites.contains(pkg)) favorites.remove(pkg); else favorites.add(pkg);
+        getSharedPreferences("ntimaos_preferences",MODE_PRIVATE).edit().putStringSet("favorite_apps",new HashSet<>(favorites)).apply();
+        iconCache.clear();
+        Toast.makeText(this,favorites.contains(pkg)?"Adicionada aos favoritos":"Removida dos favoritos",Toast.LENGTH_SHORT).show();
+        if(currentPage==0) showPage(0); else if(currentPage==1) showPage(1);
+    }
+    private ArrayList<ResolveInfo> orbitApps(){
+        ArrayList<ResolveInfo> ordered=new ArrayList<>();
+        for(ResolveInfo info:apps) if(favorites.contains(info.activityInfo.packageName)) ordered.add(info);
+        if(ordered.isEmpty()) ordered.addAll(apps);
+        return ordered;
+    }
+    private Drawable appIcon(ResolveInfo info){
+        String pkg=info.activityInfo.packageName;
+        Drawable cached=iconCache.get(pkg);
+        if(cached==null){try{cached=info.loadIcon(getPackageManager());iconCache.put(pkg,cached);}catch(Exception ignored){cached=getDrawable(android.R.drawable.sym_def_app_icon);}}
+        return cached;
+    }
     private void loadApps(){
         apps.clear();
+        iconCache.clear();
         Intent q=new Intent(Intent.ACTION_MAIN,null);q.addCategory(Intent.CATEGORY_LAUNCHER);
         List<ResolveInfo> found=getPackageManager().queryIntentActivities(q,0);
         if(found!=null) for(ResolveInfo r:found){
@@ -91,7 +119,7 @@ public class MainActivity extends Activity {
         navButton(rail,"♧","Notificações",()->showPage(4));
         navButton(rail,"⚙","Definições",()->showPage(5));
         View spacer=new View(this);rail.addView(spacer,new LinearLayout.LayoutParams(1,0,1));
-        TextView battery=txt(batteryPercent(),10,BLUE,true);battery.setGravity(Gravity.CENTER);rail.addView(battery,new LinearLayout.LayoutParams(dp(44),dp(34)));
+        batteryView=txt(batteryPercent(),10,BLUE,true);batteryView.setGravity(Gravity.CENTER);rail.addView(batteryView,new LinearLayout.LayoutParams(dp(44),dp(34)));
         navButton(rail,"⋯","Painel rápido",()->showPage(3));
         return rail;
     }
@@ -170,12 +198,12 @@ public class MainActivity extends Activity {
                 ImageView icon=new ImageView(this);icon.setImageDrawable(info.loadIcon(getPackageManager()));
                 tile.addView(icon,new LinearLayout.LayoutParams(dp(40),dp(40)));
                 TextView name=txt(label(info),9,INK,false);name.setGravity(Gravity.CENTER);name.setMaxLines(2);
+                name.setContentDescription(label(info)+(favorites.contains(info.activityInfo.packageName)?", favorito":""));
                 tile.addView(name,new LinearLayout.LayoutParams(-1,dp(30)));
                 GridLayout.LayoutParams lp=new GridLayout.LayoutParams();lp.width=0;lp.height=dp(83);
                 lp.columnSpec=GridLayout.spec(GridLayout.UNDEFINED,1f);lp.setMargins(dp(3),dp(3),dp(3),dp(3));
                 grid.addView(tile,lp);tile.setOnClickListener(v->openApp(info));
-                tile.setOnLongClickListener(v->{Intent i=new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-                    i.setData(android.net.Uri.parse("package:"+info.activityInfo.packageName));startActivity(i);return true;});
+                tile.setOnLongClickListener(v->{toggleFavorite(info);return true;});
             }
             if(grid.getChildCount()==0){TextView empty=txt("Nenhuma aplicação encontrada.",12,MUTED,false);grid.addView(empty);}
         };
@@ -185,6 +213,7 @@ public class MainActivity extends Activity {
             public void afterTextChanged(Editable e){}
         });
         search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        TextView tip=txt("Toque para abrir • mantenha premido para marcar favorito",9,MUTED,false);tip.setGravity(Gravity.CENTER);content.addView(tip);
     }
     private View widget(String title,String sub,String symbol){
         LinearLayout c=col();c.setPadding(dp(13),dp(11),dp(12),dp(10));
@@ -213,6 +242,8 @@ public class MainActivity extends Activity {
                 card.setOnClickListener(v->{switch(ix){
                     case 0:openSettings(Settings.ACTION_WIFI_SETTINGS);break;
                     case 1:openSettings(Settings.ACTION_BLUETOOTH_SETTINGS);break;
+                    case 2:openSettings("android.settings.DATA_USAGE_SETTINGS");break;
+                    case 3:openSettings("android.settings.SOUND_SETTINGS");break;
                     case 4:openSettings(Settings.ACTION_DISPLAY_SETTINGS);break;
                     case 5:openSettings(Settings.ACTION_SECURITY_SETTINGS);break;
                     case 6:openSettings("android.settings.NOTIFICATION_SETTINGS");break;
@@ -284,55 +315,72 @@ public class MainActivity extends Activity {
     private class Orbit extends View{
         private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         private final ArrayList<RectF> hit=new ArrayList<>();
-        private float rotation=0,downX,downY,lastAngle;
-        private boolean moved=false;
-        Orbit(){super(MainActivity.this);setLayerType(View.LAYER_TYPE_SOFTWARE,null);}
+        private final ArrayList<ResolveInfo> hitApps=new ArrayList<>();
+        private float rotation=0,lastAngle;
+        private boolean moved=false,tracking=false;
+        Orbit(){super(MainActivity.this);setContentDescription("Roda de aplicações. Deslize para rodar, toque numa aplicação para abrir ou no centro para ver todas.");}
         @Override protected void onDraw(Canvas c){
-            float cx=getWidth()/2f,cy=getHeight()/2f,r=Math.min(getWidth(),getHeight())*.37f;
-            hit.clear();
-            p.setShader(new RadialGradient(cx,cy,r*1.7f,new int[]{0x55ffffff,0x443d7cff,0x003b70ff},null,Shader.TileMode.CLAMP));
-            c.drawCircle(cx,cy,r*1.7f,p);p.setShader(null);
-            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(2));
+            super.onDraw(c);
+            float cx=getWidth()/2f,cy=getHeight()/2f;
+            float r=Math.min(getWidth(),getHeight())*.37f;
+            hit.clear();hitApps.clear();
+            p.setShader(new RadialGradient(cx,cy,r*1.8f,new int[]{0x66ffffff,0x333d7cff,0x003b70ff},null,Shader.TileMode.CLAMP));
+            c.drawCircle(cx,cy,r*1.8f,p);p.setShader(null);
+            p.setStyle(Paint.Style.STROKE);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeWidth(dp(2));
             p.setShader(new LinearGradient(cx-r,cy-r,cx+r,cy+r,BLUE,VIOLET,Shader.TileMode.CLAMP));
-            c.drawCircle(cx,cy,r,p);p.setStrokeWidth(dp(1));c.drawCircle(cx,cy,r*.72f,p);
-            p.setShader(null);p.setStyle(Paint.Style.FILL);
-            int n=Math.min(12,apps.size());
+            c.drawCircle(cx,cy,r,p);p.setStrokeWidth(dp(1));p.setColor(0x66849bea);p.setShader(null);c.drawCircle(cx,cy,r*.70f,p);
+            p.setStyle(Paint.Style.FILL);
+            ArrayList<ResolveInfo> ordered=orbitApps();
+            int n=Math.min(12,ordered.size());
             for(int i=0;i<n;i++){
-                double angle=-Math.PI/2+Math.PI*2*i/Math.max(1,n)+rotation;
-                float x=cx+(float)Math.cos(angle)*r,y=cy+(float)Math.sin(angle)*r,sz=dp(27);
-                p.setColor(0xfffbfcff);p.setShadowLayer(dp(9),dp(1),dp(4),0x77506bc0);c.drawCircle(x,y,sz,p);p.clearShadowLayer();
-                Drawable d=apps.get(i).loadIcon(getPackageManager());int z=dp(34);
-                d.setBounds((int)x-z/2,(int)y-z/2,(int)x+z/2,(int)y+z/2);d.draw(c);
-                hit.add(new RectF(x-sz,y-sz,x+sz,y+sz));
+                ResolveInfo info=ordered.get(i);
+                double a=-Math.PI/2+Math.PI*2*i/Math.max(1,n)+rotation;
+                float x=cx+(float)Math.cos(a)*r,y=cy+(float)Math.sin(a)*r,sz=dp(28);
+                p.setColor(0xfffbfcff);p.setShadowLayer(dp(8),dp(1),dp(3),0x66506bc0);c.drawCircle(x,y,sz,p);p.clearShadowLayer();
+                Drawable d=appIcon(info);int z=dp(34);
+                d.setBounds((int)x-z/2,(int)y-z/2,(int)x+z/2,(int)y+z/2);
+                try{d.draw(c);}catch(Exception ignored){}
+                hit.add(new RectF(x-sz,y-sz,x+sz,y+sz));hitApps.add(info);
             }
-            p.setColor(0xfffbfcff);p.setShadowLayer(dp(13),0,dp(5),0x77536bc0);c.drawCircle(cx,cy,dp(47),p);p.clearShadowLayer();
+            p.setColor(0xfffbfcff);p.setShadowLayer(dp(12),0,dp(4),0x77536bc0);c.drawCircle(cx,cy,dp(47),p);p.clearShadowLayer();
             p.setTextAlign(Paint.Align.CENTER);p.setTypeface(Typeface.DEFAULT_BOLD);p.setColor(INK);p.setTextSize(dp(14));c.drawText("Ntima",cx,cy+dp(1),p);
-            p.setTextSize(dp(8));p.setColor(MUTED);c.drawText("FAVORITOS",cx,cy+dp(16),p);
+            p.setTextSize(dp(8));p.setColor(MUTED);c.drawText(favorites.isEmpty()?"APLICAÇÕES":"FAVORITOS",cx,cy+dp(16),p);
         }
         private float angle(float x,float y){return (float)Math.atan2(y-getHeight()/2f,x-getWidth()/2f);}
         private float delta(float now,float before){
-            float d=now-before;while(d>(float)Math.PI)d-=2f*(float)Math.PI;while(d<-(float)Math.PI)d+=2f*(float)Math.PI;return d;
+            float d=now-before;
+            while(d>(float)Math.PI)d-=2f*(float)Math.PI;
+            while(d<-(float)Math.PI)d+=2f*(float)Math.PI;
+            return d;
         }
         @Override public boolean onTouchEvent(MotionEvent e){
             float x=e.getX(),y=e.getY();
             switch(e.getActionMasked()){
                 case MotionEvent.ACTION_DOWN:
-                    downX=x;downY=y;lastAngle=angle(x,y);moved=false;return true;
+                    lastAngle=angle(x,y);moved=false;tracking=true;return true;
                 case MotionEvent.ACTION_MOVE:
+                    if(!tracking)return true;
                     float cx=getWidth()/2f,cy=getHeight()/2f;
-                    if(Math.hypot(x-cx,y-cy)>dp(35)){
-                        float a=angle(x,y);rotation+=delta(a,lastAngle);lastAngle=a;moved=true;
+                    float radius=(float)Math.hypot(x-cx,y-cy);
+                    if(radius>dp(48)){
+                        float a=angle(x,y);
+                        if(!moved){lastAngle=a;moved=true;}
+                        else rotation+=delta(a,lastAngle);
+                        lastAngle=a;
                         if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(true);
                         invalidate();
                     }
                     return true;
                 case MotionEvent.ACTION_UP:
+                    tracking=false;
                     if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(false);
                     if(moved){performClick();return true;}
-                    for(int i=0;i<hit.size()&&i<apps.size();i++)if(hit.get(i).contains(x,y)){openApp(apps.get(i));performClick();return true;}
+                    for(int i=0;i<hit.size();i++)if(hit.get(i).contains(x,y)){openApp(hitApps.get(i));performClick();return true;}
                     showPage(1);performClick();return true;
                 case MotionEvent.ACTION_CANCEL:
-                    if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(false);return true;
+                    tracking=false;moved=false;
+                    if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(false);
+                    return true;
             }
             return true;
         }
