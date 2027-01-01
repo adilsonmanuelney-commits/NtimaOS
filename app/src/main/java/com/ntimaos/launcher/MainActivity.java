@@ -146,11 +146,10 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(-1,dp(104));fp.topMargin=dp(14);content.addView(feature,fp);
         feature.setOnClickListener(v->Toast.makeText(this,"Área de projectos em preparação.",Toast.LENGTH_SHORT).show());
 
-        LinearLayout section=row();section.addView(txt("Aplicações em órbita",15,INK,true),new LinearLayout.LayoutParams(0,dp(40),1));
+        LinearLayout section=row();section.addView(txt("Acesso rápido",15,INK,true),new LinearLayout.LayoutParams(0,dp(40),1));
         TextView all=txt("VER TODAS  ›",9,BLUE,true);section.addView(all);all.setOnClickListener(v->showPage(1));
         LinearLayout.LayoutParams sec=new LinearLayout.LayoutParams(-1,dp(40));sec.topMargin=dp(8);content.addView(section,sec);
-        Orbit orbit=new Orbit();content.addView(orbit,new LinearLayout.LayoutParams(-1,dp(245)));
-        TextView hint=txt("Mantém uma aplicação pressionada para gerir favoritos",10,MUTED,false);hint.setGravity(Gravity.CENTER);content.addView(hint);
+        addFavoriteShortcuts();
         LinearLayout dock=row();dock.setGravity(Gravity.CENTER);dock.setPadding(dp(5),dp(7),dp(5),dp(7));
         dock.setBackground(shape(0xf7ffffff,22,0xffffffff));dock.setElevation(dp(8));
         String[] names={"Telefone","Mensagens","Câmara","Aplicações"};String[] glyph={"☎","✉","◎","▦"};
@@ -162,6 +161,29 @@ public class MainActivity extends Activity {
         }
         LinearLayout.LayoutParams dockp=new LinearLayout.LayoutParams(-1,dp(66));dockp.topMargin=dp(13);content.addView(dock,dockp);
         addDots();
+    }
+    private void addFavoriteShortcuts(){
+        LinearLayout strip=row();strip.setGravity(Gravity.CENTER_VERTICAL);
+        ArrayList<ResolveInfo> chosen=new ArrayList<>();
+        for(ResolveInfo app:apps)if(favorites.contains(app.activityInfo.packageName))chosen.add(app);
+        if(chosen.isEmpty()){
+            TextView empty=txt("Mantém uma aplicação pressionada na biblioteca para a fixar aqui.",10,MUTED,false);
+            empty.setPadding(dp(13),0,dp(13),0);empty.setBackground(shape(0xeefbfcff,18,0xffe4eafa));
+            content.addView(empty,new LinearLayout.LayoutParams(-1,dp(76)));return;
+        }
+        int count=Math.min(5,chosen.size());
+        for(int i=0;i<count;i++){
+            ResolveInfo info=chosen.get(i);LinearLayout tile=col();tile.setGravity(Gravity.CENTER);
+            tile.setPadding(dp(4),dp(8),dp(4),dp(6));tile.setBackground(shape(0xeefbfcff,17,0xffe7ecfa));
+            ImageView icon=new ImageView(this);icon.setImageDrawable(info.loadIcon(getPackageManager()));
+            tile.addView(icon,new LinearLayout.LayoutParams(dp(38),dp(38)));
+            TextView name=txt(label(info),9,INK,false);name.setGravity(Gravity.CENTER);name.setMaxLines(2);
+            tile.addView(name,new LinearLayout.LayoutParams(-1,dp(29)));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(82),1);lp.setMargins(dp(2),0,dp(2),0);
+            strip.addView(tile,lp);tile.setOnClickListener(v->openApp(info));
+            tile.setOnLongClickListener(v->{toggleFavorite(info);return true;});
+        }
+        content.addView(strip,new LinearLayout.LayoutParams(-1,dp(86)));
     }
     private void addDots(){
         LinearLayout dots=row();dots.setGravity(Gravity.CENTER);
